@@ -96,7 +96,7 @@ export const ENEMIES = {
 export const RELICS = {
   ember_compass: { name: 'Ember Compass', icon: 'compass', text: 'Raise max HP by 12 and heal 12.' },
   cracked_bell: { name: 'Cracked Bell', icon: 'bell', text: 'Draw 2 extra cards on the first turn of each battle.' },
-  coal_charm: { name: 'Coal Charm', icon: 'charm', text: 'Start each battle with 3 ash already in the pile.' },
+  coal_charm: { name: 'Coal Charm', icon: 'charm', text: 'Start each battle forge-ready: 5 ash in the crucible instead of 3.' },
   glass_heart: { name: 'Glass Heart', icon: 'gheart', text: 'Forged cards arrive upgraded in spirit: +4 damage, +4 Block.' },
   phoenix_feather: { name: 'Phoenix Feather', icon: 'feather', text: 'Once per run, survive death at 25% HP.' },
   soot_crown: { name: 'Soot Crown', icon: 'scrown', text: 'Gain 2 Strength against elites and the Sovereign.' },
