@@ -41,20 +41,71 @@ const SHAPES = {
     eyes: [[57, 48], [75, 48]], core: [66, 92] },
 };
 
+// Each enemy is a glowing obsidian silhouette: a near-black shell with a
+// hue-tinted gradient, a bright rim, a white-hot ember core with layered
+// glow, bright eyes, floating shoulder shards that bob on SMIL timing,
+// rising sparks and an ember-lit ground shadow. No image files.
 export function enemySvg(shape, hue, phase = 1) {
   const s = SHAPES[shape] || SHAPES.imp;
-  const body = phase === 2 ? `hsl(${hue} 30% 82%)` : `hsl(${hue} 38% 16%)`;
-  const rim = phase === 2 ? '#fff3d6' : `hsl(${hue} 85% 58%)`;
+  const id = `${shape}${hue}p${phase}`;
+  const rim = phase === 2 ? '#fff3d6' : `hsl(${hue} 92% 62%)`;
+  const shellTop = phase === 2 ? `hsl(${hue} 34% 86%)` : `hsl(${hue} 42% 21%)`;
+  const shellMid = phase === 2 ? `hsl(${hue} 30% 70%)` : `hsl(${hue} 46% 12%)`;
+  const shellBot = phase === 2 ? `hsl(${hue} 40% 52%)` : `hsl(${hue} 52% 6%)`;
+  const eyeFill = phase === 2 ? '#ff5a1f' : '#ffe9b0';
   const eyes = s.eyes.map(([x, y]) =>
-    `<circle cx="${x}" cy="${y}" r="4.4" fill="${phase === 2 ? '#ff5a1f' : '#ffd166'}"/>`).join('');
+    `<circle cx="${x}" cy="${y}" r="8.5" fill="hsl(38 100% 58%)" opacity="0.35"/>
+     <circle cx="${x}" cy="${y}" r="4.4" fill="${eyeFill}"/>
+     <circle cx="${x}" cy="${y}" r="1.8" fill="#fffdf4"/>`).join('');
   const extra = (s.extra || '').replaceAll('RIM', rim);
+  const [cx, cy] = s.core;
+  // Floating shards flanking the body, bobbing out of phase with each other.
+  const shards = [[16, 66, 9], [116, 58, 11], [24, 108, 7], [108, 104, 8]].map(([x, y, r], i) => `
+    <g opacity="0.85">
+      <animateTransform attributeName="transform" type="translate"
+        values="0 0; 0 ${i % 2 ? 5 : -5}; 0 0" dur="${2.6 + i * 0.45}s" repeatCount="indefinite"/>
+      <path d="M${x} ${y - r} L${x + r * 0.62} ${y} L${x} ${y + r} L${x - r * 0.62} ${y} Z"
+        fill="${shellMid}" stroke="${rim}" stroke-width="1.4" stroke-linejoin="round"/>
+      <circle cx="${x}" cy="${y}" r="1.7" fill="#ffb347"/>
+    </g>`).join('');
+  // Sparks rising past the figure.
+  const sparks = [[38, 150, 3.4], [58, 154, 4.4], [82, 152, 3.8], [98, 148, 4.8]].map(([x, y, dur], i) => `
+    <circle cx="${x}" cy="${y}" r="${1.4 + (i % 3) * 0.5}" fill="#ffb347" opacity="0">
+      <animate attributeName="cy" values="${y};${y - 74}" dur="${dur}s" begin="${i * 0.9}s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0.95;0" dur="${dur}s" begin="${i * 0.9}s" repeatCount="indefinite"/>
+    </circle>`).join('');
   return `<svg viewBox="0 0 132 160" aria-hidden="true">
-    <ellipse cx="66" cy="155" rx="46" ry="6" fill="rgba(0,0,0,.55)"/>
-    ${extra}
-    <path d="${s.body}" fill="${body}" stroke="${rim}" stroke-width="2.4" stroke-linejoin="round"/>
-    <circle cx="${s.core[0]}" cy="${s.core[1]}" r="10" fill="hsl(24 100% 55%)" opacity="0.9"/>
-    <circle cx="${s.core[0]}" cy="${s.core[1]}" r="5" fill="#ffe2a8"/>
-    ${eyes}
+    <defs>
+      <linearGradient id="shell-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${shellTop}"/>
+        <stop offset="0.55" stop-color="${shellMid}"/>
+        <stop offset="1" stop-color="${shellBot}"/>
+      </linearGradient>
+      <radialGradient id="core-${id}" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#fff6da"/>
+        <stop offset="0.38" stop-color="#ffb347"/>
+        <stop offset="0.72" stop-color="hsl(22 100% 52%)"/>
+        <stop offset="1" stop-color="hsl(16 100% 42%)" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <ellipse cx="66" cy="155" rx="48" ry="6.5" fill="rgba(0,0,0,.6)"/>
+    <ellipse cx="66" cy="154" rx="34" ry="4.5" fill="hsl(24 100% 50%)" opacity="0.20"/>
+    ${shards}
+    <g>
+      <animateTransform attributeName="transform" type="translate"
+        values="0 0; 0 -3.2; 0 0" dur="3.4s" repeatCount="indefinite"/>
+      ${extra}
+      <path d="${s.body}" fill="url(#shell-${id})" stroke="${rim}" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="${s.body}" fill="none" stroke="rgba(255,255,255,.20)" stroke-width="1"
+        stroke-linejoin="round" transform="translate(-1.6 -1.6)"/>
+      <circle cx="${cx}" cy="${cy}" r="21" fill="url(#core-${id})" opacity="0.75">
+        <animate attributeName="r" values="19;23;19" dur="2.2s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="${cx}" cy="${cy}" r="9.5" fill="url(#core-${id})"/>
+      <circle cx="${cx}" cy="${cy}" r="4.2" fill="#fff8e2"/>
+      ${eyes}
+    </g>
+    ${sparks}
   </svg>`;
 }
 
@@ -73,5 +124,29 @@ export function intentLabel(intent, enemyWeak) {
     case 'hex': return `Hex${intent.vuln ? ` · Vuln ${intent.vuln}` : ''}${intent.weak ? ` · Weak ${intent.weak}` : ''}`;
     case 'summon': return 'Summoning';
     default: return intent.kind;
+  }
+}
+
+// Big-icon intent badge: a sword/shield/flame glyph with a large bold
+// number, readable at screenshot size without reading small text.
+const INTENT_ICONS = { attack: '⚔', block: '⛨', charge: '♨', hex: '☾', summon: '✦' };
+export function intentBadge(intent, enemyWeak) {
+  if (!intent) return '';
+  const icon = `<span class="iicon">${INTENT_ICONS[intent.kind] || '?'}</span>`;
+  switch (intent.kind) {
+    case 'attack': {
+      const dmg = Math.max(0, intent.dmg - (enemyWeak > 0 ? 2 : 0));
+      return `${icon}<span class="inum">${dmg}${intent.hits > 1 ? `<small>×${intent.hits}</small>` : ''}</span>`;
+    }
+    case 'block': return `${icon}<span class="inum">${intent.block}</span>`;
+    case 'charge': return `${icon}<span class="inum">+${intent.str}</span>`;
+    case 'hex': {
+      const parts = [];
+      if (intent.vuln) parts.push(`Vuln ${intent.vuln}`);
+      if (intent.weak) parts.push(`Weak ${intent.weak}`);
+      return `${icon}<span class="inum small">${parts.join(' · ') || 'Hex'}</span>`;
+    }
+    case 'summon': return `${icon}<span class="inum small">Summon</span>`;
+    default: return `${icon}<span class="inum small">${intent.kind}</span>`;
   }
 }
