@@ -9,7 +9,7 @@ import {
   settleBattle, rewardChoices, relicChoices, gainRelic, pickEvent, applyEventChoice,
   reachableNodes, livingEnemies, cardDef, makeCard, runScore, FLOORS,
 } from './engine.js';
-import { ICONS, enemySvg, NODE_ICONS, NODE_LABELS, intentLabel } from './art.js';
+import { ICONS, enemySvg, NODE_ICONS, NODE_LABELS, intentLabel, intentBadge } from './art.js';
 import { ensureAudio, toggleMute, isMuted, sfx } from './audio.js';
 
 const $screen = document.getElementById('screen');
@@ -63,14 +63,14 @@ function cardHtml(card, opts = {}) {
   const sel = ui.selectedCardUid === card.uid ? ' selected' : '';
   const stat = opts.static ? ' static' : '';
   const rot = opts.rot ? ` style="transform:rotate(${opts.rot}deg) translateY(${Math.abs(opts.rot) * 2.2}px)"` : '';
-  return `<div class="card ${def.rarity}${cant}${sel}${stat}" data-card="${card.uid}"${rot}
+  return `<div class="card ${def.rarity} type-${def.type}${card.forged ? ' forged' : ''}${cant}${sel}${stat}" data-card="${card.uid}"${rot}
       title="${esc(def.name)} — burns to ash when played">
     <div class="cost">${def.cost}</div>
     <div class="cname">${esc(def.name)}${card.upgraded ? '+' : ''}</div>
     <div class="art">${ICONS[def.icon] || '✦'}</div>
     <div class="ctype">${def.type}${card.forged ? ' · forged' : ''}</div>
     <div class="ctext">${esc(def.text)}</div>
-    <div class="burnnote">burns to ash</div>
+    <div class="burnnote"><span class="flame">♨</span>burns to ash</div>
   </div>`;
 }
 
@@ -121,7 +121,7 @@ function battleHtml(run, b, interactive) {
     const targeted = ui.targetUid === e.uid || (!ui.targetUid && livingEnemies(b)[0]?.uid === e.uid);
     return `<div class="enemy ${def.tier === 'boss' ? 'boss' : ''} ${e.hp <= 0 ? 'dead' : ''} ${targeted && interactive ? 'targeted' : ''}"
         data-enemy="${e.uid}" title="${esc(e.name)} — click to target">
-      <div><span class="intent ${e.intent?.kind || ''}">${e.hp > 0 ? intentLabel(e.intent, e.weak) : '—'}</span></div>
+      <div><span class="intent ${e.intent?.kind || ''}" title="${esc(intentLabel(e.intent, e.weak))}">${e.hp > 0 ? intentBadge(e.intent, e.weak) : '—'}</span></div>
       <div class="figure">${enemySvg(def.shape, def.hue, e.phase)}</div>
       <div class="ename">${esc(e.name)}${e.phase === 2 ? ' · white-hot' : ''}</div>
       <div class="ehp"><div class="fill" style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></div>
@@ -134,8 +134,19 @@ function battleHtml(run, b, interactive) {
     cant: interactive && !canPlay(b, c), static: !interactive, rot: (i - mid) * 3.2,
   })).join('');
   const forgeReady = canForge(b);
+  const ash = b.ash.length;
+  const crystals = Array.from({ length: FORGE_COST }, (_, i) =>
+    `<span class="crystal${i < Math.min(ash, FORGE_COST) ? ' lit' : ''}"></span>`).join('');
+  const crucible = `<div id="crucible-wrap"><div id="crucible" class="${forgeReady ? 'ready' : ''}"
+      title="Played cards burn into ash. Spend ${FORGE_COST} ash to forge a powerful card.">
+      <span class="clabel">♨ ASH <b>${ash}</b> / ${FORGE_COST}</span>
+      <span class="crystals">${crystals}</span>
+      <span class="cready">${forgeReady ? '⚒ FORGE READY!' : `${FORGE_COST - ash} more to forge`}</span>
+    </div></div>`;
+  const lastLog = b.log[b.log.length - 1];
   return `<div id="battle">
-    <div id="log">${b.log.slice(-5).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+    ${lastLog ? `<div id="log">${esc(lastLog)}</div>` : ''}
+    <svg id="aimlayer" aria-hidden="true"></svg>
     <div id="arena">
       <div id="hero">
         <div class="figure"><svg viewBox="0 0 132 160" style="height:168px">${enemySvg('hero', 24).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg></div>
@@ -146,19 +157,18 @@ function battleHtml(run, b, interactive) {
       </div>
       <div id="enemies">${enemies}</div>
     </div>
+    ${crucible}
     <div id="handzone">
       <div id="piles">
         <div class="pile">DRAW<span class="n">${b.draw.length}</span></div>
-        <div class="pile ashpile" title="Played cards burn here. Spend ${FORGE_COST} ash to forge.">ASH<span class="n">${b.ash.length}</span></div>
         <div class="pile">DISCARD<span class="n">${b.discard.length}</span></div>
       </div>
       <div id="hand">${hand || '<div class="hint" style="padding-bottom:60px">No cards in hand.</div>'}</div>
       <div id="controls">
         <div id="energy"><div class="orb">${b.energy}</div><span>Energy<br><small style="color:var(--muted)">turn ${b.turn}</small></span></div>
-        <button class="btn ghost" id="forgebtn" ${forgeReady && interactive ? '' : 'disabled'}
-          style="${forgeReady ? 'border-color:var(--ember);color:var(--ember2)' : ''}"
+        <button class="btn ghost${forgeReady ? ' ready' : ''}" id="forgebtn" ${forgeReady && interactive ? '' : 'disabled'}
           title="Spend ${FORGE_COST} ash to forge a powerful card into your hand">
-          ⚒ Forge (${b.ash.length}/${FORGE_COST} ash)</button>
+          ${forgeReady ? '⚒ FORGE READY!' : `⚒ Forge (${b.ash.length}/${FORGE_COST} ash)`}</button>
         <button class="btn" id="endturn" ${interactive && !b.finished ? '' : 'disabled'}>End Turn</button>
       </div>
     </div>
@@ -166,12 +176,64 @@ function battleHtml(run, b, interactive) {
   </div>`;
 }
 
+// Glowing aim arrow from an attack card to its target, with a lock ring
+// under the enemy — the hand and the battlefield visibly connected.
+function clearAim() {
+  const layer = document.getElementById('aimlayer');
+  if (layer) layer.innerHTML = '';
+  $screen.querySelectorAll('.enemy.locked').forEach((el) => el.classList.remove('locked'));
+}
+function drawAim(cardEl, enemyEl) {
+  const layer = document.getElementById('aimlayer');
+  const battle = document.getElementById('battle');
+  if (!layer || !battle || !cardEl || !enemyEl) return;
+  const br = battle.getBoundingClientRect();
+  const cr = cardEl.getBoundingClientRect();
+  const er = enemyEl.getBoundingClientRect();
+  const x1 = cr.left + cr.width / 2 - br.left, y1 = cr.top + 6 - br.top;
+  const x2 = er.left + er.width / 2 - br.left, y2 = er.top + er.height * 0.42 - br.top;
+  const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 90;
+  layer.setAttribute('viewBox', `0 0 ${br.width} ${br.height}`);
+  layer.innerHTML = `
+    <defs><marker id="aimhead" markerWidth="9" markerHeight="9" refX="6" refY="4.5" orient="auto">
+      <path d="M0 0 L9 4.5 L0 9 Z" fill="#ff7a2f"/></marker></defs>
+    <path d="M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}" fill="none" stroke="rgba(255,90,30,.35)"
+      stroke-width="9" stroke-linecap="round"/>
+    <path d="M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}" fill="none" stroke="#ffb347"
+      stroke-width="3.5" stroke-linecap="round" stroke-dasharray="11 8" marker-end="url(#aimhead)">
+      <animate attributeName="stroke-dashoffset" values="38;0" dur="0.55s" repeatCount="indefinite"/>
+    </path>
+    <circle cx="${x1}" cy="${y1}" r="6" fill="#ffd166"/>`;
+  $screen.querySelectorAll('.enemy.locked').forEach((el) => el.classList.remove('locked'));
+  enemyEl.classList.add('locked');
+}
+function aimTargetEl() {
+  const b = ui.battle;
+  const uid = ui.targetUid || livingEnemies(b)[0]?.uid;
+  return uid ? $screen.querySelector(`[data-enemy="${uid}"]`) : null;
+}
+function isAimCard(card) {
+  const def = cardDef(card);
+  return def.type === 'attack' && def.fx.dmg && !def.fx.all;
+}
+
 function bindBattle() {
   const b = ui.battle;
   $screen.querySelectorAll('[data-card]').forEach((el) => {
     el.onclick = () => onCardClick(Number(el.dataset.card), el);
+    const card = b.hand.find((c) => c.uid === Number(el.dataset.card));
+    if (card && isAimCard(card) && canPlay(b, card)) {
+      el.onmouseenter = () => drawAim(el, aimTargetEl());
+      el.onmouseleave = () => { if (!ui.selectedCardUid) clearAim(); };
+    }
   });
   $screen.querySelectorAll('[data-enemy]').forEach((el) => {
+    el.onmouseenter = () => {
+      if (ui.selectedCardUid) {
+        const cardEl = $screen.querySelector(`[data-card="${ui.selectedCardUid}"]`);
+        if (cardEl) drawAim(cardEl, el);
+      }
+    };
     el.onclick = () => {
       ensureAudio();
       ui.targetUid = el.dataset.enemy;
@@ -190,6 +252,10 @@ function bindBattle() {
     if (!ui.forgeOpts) ui.forgeOpts = forgeOptions(b);
     ui.overlay = 'forge'; render();
   };
+  if (ui.selectedCardUid) {
+    const cardEl = $screen.querySelector(`[data-card="${ui.selectedCardUid}"]`);
+    if (cardEl) drawAim(cardEl, aimTargetEl());
+  }
 }
 
 function onCardClick(uid, el) {
@@ -219,14 +285,32 @@ function floatOn(selector, text, cls = '') {
   setTimeout(() => el.remove(), 1050);
 }
 
+function hitFeedback(el) {
+  if (!el) return;
+  el.classList.remove('shake', 'hitflash'); void el.offsetWidth;
+  el.classList.add('shake', 'hitflash');
+  setTimeout(() => el.classList.remove('hitflash'), 130);
+  const slash = document.createElement('div');
+  slash.className = 'slash';
+  el.appendChild(slash);
+  setTimeout(() => slash.remove(), 340);
+}
+function lunge(el) {
+  if (!el) return;
+  el.classList.remove('lunge'); void el.offsetWidth;
+  el.classList.add('lunge');
+  setTimeout(() => el.classList.remove('lunge'), 360);
+}
+
 function applyEvents(events) {
   for (const ev of events) {
     if (ev.kind === 'enemyHit') {
-      const el = $screen.querySelector(`[data-enemy="${ev.uid}"]`);
-      if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+      hitFeedback($screen.querySelector(`[data-enemy="${ev.uid}"]`));
       floatOn(`[data-enemy="${ev.uid}"]`, ev.dmg > 0 ? `-${ev.dmg}` : 'blocked', ev.dmg > 0 ? '' : 'blocked');
       if (ev.dmg >= 14) sfx.bigHit(); else if (ev.dmg > 0) sfx.hit(); else sfx.block();
     } else if (ev.kind === 'playerHit') {
+      if (ev.sourceUid) lunge($screen.querySelector(`[data-enemy="${ev.sourceUid}"]`));
+      hitFeedback(document.getElementById('hero'));
       floatOn('#hero', ev.dmg > 0 ? `-${ev.dmg}` : 'blocked', ev.dmg > 0 ? '' : 'blocked');
       if (ev.dmg > 0) sfx.hurt(); else sfx.block();
     } else if (ev.kind === 'bossPhase') {
@@ -239,13 +323,53 @@ function applyEvents(events) {
   }
 }
 
+// The played card burns: a spray of embers arcs from the card into the
+// central crucible gauge along quadratic bezier paths.
+function emberFlight(fromEl) {
+  const battle = document.getElementById('battle');
+  const gauge = document.getElementById('crucible');
+  if (!battle || !gauge || !fromEl) return;
+  const br = battle.getBoundingClientRect();
+  const fr = fromEl.getBoundingClientRect();
+  const gr = gauge.getBoundingClientRect();
+  const x0 = fr.left + fr.width / 2 - br.left, y0 = fr.top + fr.height * 0.35 - br.top;
+  const x2 = gr.left + gr.width / 2 - br.left, y2 = gr.top + gr.height / 2 - br.top;
+  for (let i = 0; i < 14; i++) {
+    const p = document.createElement('div');
+    p.className = 'emberfly';
+    const size = 6 + Math.random() * 7;
+    p.style.width = p.style.height = `${size}px`;
+    battle.appendChild(p);
+    const jx = (Math.random() - 0.5) * 90, jy = (Math.random() - 0.5) * 40;
+    const cx = (x0 + x2) / 2 + (Math.random() - 0.5) * 160;
+    const cy = Math.min(y0, y2) - 60 - Math.random() * 90;
+    const delay = i * 22, dur = 480 + Math.random() * 220;
+    const t0 = performance.now() + delay;
+    (function step(now) {
+      const t = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (t > 0) {
+        const u = 1 - t;
+        const x = u * u * (x0 + jx * u) + 2 * u * t * cx + t * t * (x2 + jx * 0.15);
+        const y = u * u * (y0 + jy * u) + 2 * u * t * cy + t * t * y2;
+        p.style.left = `${x}px`; p.style.top = `${y}px`;
+        p.style.opacity = String(t < 0.15 ? t / 0.15 : 1 - Math.max(0, t - 0.8) / 0.2);
+      }
+      if (t < 1) requestAnimationFrame(step);
+      else p.remove();
+    })(performance.now());
+  }
+}
+
 function doPlay(card, targetUid, el) {
   const b = ui.battle;
   if (ui.busy) return;
   ui.busy = true;
   ui.selectedCardUid = null;
+  clearAim();
   const cardEl = el || $screen.querySelector(`[data-card="${card.uid}"]`);
   if (cardEl) cardEl.classList.add('burning');
+  emberFlight(cardEl);
+  if (cardDef(card).type === 'attack') lunge(document.getElementById('hero'));
   sfx.play();
   setTimeout(() => sfx.burn(), 180);
   setTimeout(() => {
@@ -253,9 +377,11 @@ function doPlay(card, targetUid, el) {
     ui.busy = false;
     if (cardDef(card).fx.heal) floatOn('#hero', `+${cardDef(card).fx.heal}`, 'heal');
     render();
+    const gauge = document.getElementById('crucible');
+    if (gauge) { gauge.classList.add('flash'); setTimeout(() => gauge.classList.remove('flash'), 480); }
     applyEvents(events);
     if (b.finished) setTimeout(finishBattle, 900);
-  }, 340);
+  }, 420);
 }
 
 function onEndTurn() {
@@ -510,7 +636,9 @@ function overlayHtml() {
       <h2>HOW TO PLAY</h2>
       <div class="panel" style="max-width:720px;padding:22px 28px;line-height:1.65;font-size:16px">
         <p><b style="color:var(--ember2)">Every card you play burns to ash.</b> It does not come back this battle.
-        Unplayed cards are discarded and reshuffled as usual.</p>
+        Unplayed cards are discarded and reshuffled as usual. The <b>Ember Heart</b> starts every battle
+        with <b style="color:var(--ember2)">3 ash</b> already in the crucible, so your first forge is
+        only two played cards away.</p>
         <p style="margin-top:10px">With <b style="color:var(--ember2)">${FORGE_COST} ash</b> you can <b>Forge</b>: pick 1 of 3 powerful
         forged cards straight into your hand. Forged cards join your deck permanently, and the ash
         cools and returns after the battle — but inside a battle your deck is finite fuel:
@@ -566,7 +694,8 @@ function startDemo() {
     battle.enemies.push({ uid: 'e1', id: 'smoke_archer', name: def.name, hp: def.hp, maxHp: def.hp,
       block: 0, strength: 0, vuln: 0, weak: 0, patternIndex: 0, phase: 1, intent: { kind: 'attack', dmg: 6, hits: 2 } });
   }
-  battle.ash.push(...battle.draw.splice(0, 3));
+  // Top the crucible up to forge-ready so the demo forges early and often.
+  while (battle.ash.length < FORGE_COST && battle.draw.length) battle.ash.push(battle.draw.pop());
   ui.demo = { run, battle };
 }
 function demoStep() {
@@ -592,7 +721,7 @@ function titleHtml() {
     <div class="subtitle">Every card you play burns to ash.<br>Forge the ash into something stronger — or burn out with your deck.</div>
     <div class="howto">
       <div class="panel cell"><h3>♨ BURN</h3><p>Played cards go to the ash pile, not the discard. Your deck is fuel.</p></div>
-      <div class="panel cell"><h3>⚒ FORGE</h3><p>Spend ${FORGE_COST} ash mid-battle to forge a powerful card into your hand.</p></div>
+      <div class="panel cell"><h3>⚒ FORGE</h3><p>You begin with 3 ash in the crucible. Spend ${FORGE_COST} ash mid-battle to forge a powerful card into your hand.</p></div>
       <div class="panel cell"><h3>♛ CLIMB</h3><p>12 floors of battles, elites, rests and events. The Ashen Sovereign waits at the top.</p></div>
     </div>
     <button class="btn" id="startrun" style="font-size:22px;padding:15px 46px">Begin the climb</button>
@@ -682,11 +811,16 @@ function setupShot() {
   }
   b.enemies[0].hp = Math.floor(b.enemies[0].maxHp * 0.62);
   b.enemies[0].vuln = 2;
-  while (b.ash.length < 4 && b.draw.length) b.ash.push(b.draw.pop());
+  while (b.ash.length < FORGE_COST && b.draw.length) b.ash.push(b.draw.pop());
   b.block = 8; b.strength = 2; b.turn = 3;
-  b.log = ['Played Ember Strike — it burns to ash (3 ash).', 'Ash Hound attacks for 9.', 'Turn 3 — forge is one card away.'];
+  b.log = ['Played Ember Strike — it burns to ash. The crucible is full: FORGE READY!'];
   ui.targetUid = b.enemies[0].uid;
   ui.screen = 'battle';
+  if (shot === 'battle') {
+    // Pose with an attack card selected: aim arrow + lock ring on show.
+    const atk = b.hand.find((c) => isAimCard(c) && canPlay(b, c));
+    if (atk) ui.selectedCardUid = atk.uid;
+  }
   if (shot === 'forge') {
     while (b.ash.length < FORGE_COST && b.draw.length) b.ash.push(b.draw.pop());
     ui.forgeOpts = ['forge_brand', 'forge_aegis', 'forge_storm'];
