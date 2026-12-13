@@ -19,7 +19,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -42,20 +42,50 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-// Validate the hand-in before writing it: the game entry point must exist,
-// screenshots must be 3-4 images within the size cap, and the dossier the
-// library builds must parse as JSON. Fail loudly rather than hand in a
-// broken bundle.
+// Validate the hand-in before writing it: the game entry point must exist
+// and reference only files that ship beside it, the game tree must fit the
+// dossier caps, screenshots must be 3-4 real JPEG/PNG images within the
+// size cap, and the dossier the library builds must parse as JSON. Fail
+// loudly rather than hand in a broken bundle.
 function validateOutput(dossier: Uint8Array): string[] {
   const problems: string[] = [];
-  if (!existsSync(join(out, 'game', 'index.html'))) problems.push('game/index.html missing');
+  const indexPath = join(out, 'game', 'index.html');
+  if (!existsSync(indexPath)) {
+    problems.push('game/index.html missing');
+  } else {
+    const html = readFileSync(indexPath, 'utf8');
+    for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      const ref = m[1];
+      if (/^(https?:|data:|#)/.test(ref)) {
+        problems.push(`game/index.html references external resource: ${ref}`);
+      } else if (!existsSync(join(out, 'game', ref))) {
+        problems.push(`game/index.html references missing file: ${ref}`);
+      }
+    }
+  }
+  let gameFiles = 0, gameBytes = 0;
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else { gameFiles++; gameBytes += statSync(p).size; }
+    }
+  };
+  if (existsSync(join(out, 'game'))) walk(join(out, 'game'));
+  if (gameFiles > caps.game_max_files) problems.push(`game/: ${gameFiles} files over cap ${caps.game_max_files}`);
+  if (gameBytes > caps.game_max_bytes) problems.push(`game/: ${gameBytes} bytes over cap ${caps.game_max_bytes}`);
   const shots = existsSync(join(out, 'screenshots'))
     ? readdirSync(join(out, 'screenshots')).filter((f) => /\.(png|jpe?g)$/i.test(f))
     : [];
   if (shots.length < 3 || shots.length > 4) problems.push(`screenshots: ${shots.length} images, want 3-4`);
   for (const shot of shots) {
-    const size = statSync(join(out, 'screenshots', shot)).size;
+    const p = join(out, 'screenshots', shot);
+    const size = statSync(p).size;
     if (size > caps.screenshots.max_bytes) problems.push(`screenshots/${shot}: ${size} bytes over cap`);
+    const head = readFileSync(p).subarray(0, 8);
+    const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    if (!isJpeg && !isPng) problems.push(`screenshots/${shot}: not a JPEG or PNG image`);
   }
   try {
     JSON.parse(new TextDecoder().decode(dossier));
