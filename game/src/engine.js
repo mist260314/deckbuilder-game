@@ -141,8 +141,14 @@ export function startBattle(run, type) {
     vuln: 0, weak: 0, blockPerTurn: 0, energyPerTurn: 0, drawPerTurn: 0,
     log: [], finished: false, victory: false, burnedOut: false,
   };
-  if (run.relics.includes('coal_charm')) {
-    for (let i = 0; i < 3 && battle.draw.length > 5; i++) battle.ash.push(battle.draw.pop());
+  // The Ember Heart: every battle starts with 3 ash already smouldering in
+  // the crucible, so the first forge lands inside the first two turns
+  // instead of after five played cards. The Coal Charm stokes it to a
+  // full, forge-ready 5.
+  const preload = 3 + (run.relics.includes('coal_charm') ? 2 : 0);
+  for (let i = 0; i < preload && battle.draw.length > 5; i++) battle.ash.push(battle.draw.pop());
+  if (battle.ash.length) {
+    battle.log.push(`The Ember Heart smoulders — you begin with ${battle.ash.length} ash in the crucible.`);
   }
   if (run.relics.includes('soot_crown') && (type === 'elite' || type === 'boss')) battle.strength += 2;
   for (const e of enemies) rollIntent(battle, e);
